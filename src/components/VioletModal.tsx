@@ -2,11 +2,11 @@ import VioletAnswer from './VioletAnswer';
 import VioletComposer from './violet/VioletComposer';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import Modal from './Modal';
+import Modal, { ModalFooter } from './Modal';
+import ModalFooterButton from './ModalFooterButton';
 import VioletPortrait from './VioletPortrait';
 import { useProject } from '../store';
 import { hasInFlightEdits } from '../lib/inFlightEdits';
-import { useDialog } from './Dialog';
 import { overlayMorphOptIn } from '../lib/overlayMotion';
 import { subscribeVioletWorkspace } from '../lib/violet/workspace';
 import { useHeldItems } from '../lib/supabase/presenceContext';
@@ -47,7 +47,6 @@ const FLIGHT_EASE = 'cubic-bezier(.2,.8,.2,1)';
 
 export default function VioletModal({ open, onClose, activeTab, onNavigate, seed, subTab, subMode }: VioletModalProps) {
   const { state, dispatch, canEdit, readOnly, projectList, currentProjectId } = useProject();
-  const dialog = useDialog();
   const project = state.present;
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId) || project.versions[0];
   const calendar = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId) || project.calendarVersions[0];
@@ -102,6 +101,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
   const session = sessionRef.current;
 
   const [input, setInput] = useState('');
+  const [showAbout, setShowAbout] = useState(false);
   const [thread, setThread] = useState<VioletThreadItem[]>([]);
   const [pending, setPending] = useState(false);
   const [flightActive, setFlightActive] = useState(false);
@@ -357,6 +357,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     session.resetConversation();
     setThread([]);
     setInput('');
+    setShowAbout(false);
     setAnnouncement({ seq: 0, text: '' });
   }, [open, cancelPending, session]);
 
@@ -366,26 +367,34 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
   }, [cancelPending, onClose]);
 
   const lastThreadId = thread.length > 0 ? thread[thread.length - 1].id : null;
+  const starterRotationRef = useRef(0);
+  useEffect(() => {
+    if (open) starterRotationRef.current += 1;
+  }, [open]);
   const starters = useMemo(() => {
     if (!open || lastThreadId) return [];
-    return violetSuggestions(activeTab, project, new Date(), subTab, subMode);
+    return violetSuggestions(activeTab, project, new Date(), subTab, subMode, Math.max(0, starterRotationRef.current));
   }, [open, lastThreadId, activeTab, project, subTab, subMode]);
 
   return (
+    <>
     <Modal
       open={open}
       onClose={onCloseModal}
       morph={false}
+      // While the About dialog is stacked on top, Violet must not close as
+      // "interacted outside" or on Esc — only About handles the dialog input.
+      closable={!showAbout}
+      dismissOnBackdrop={!showAbout}
       title={
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <span className="truncate">Violet</span>
           <button
             type="button"
-            onClick={() => void dialog.alert({
-              title: 'About Violet',
-              message: 'Violet is Lemon’s built-in assistant — deterministic, not an AI language model. She answers only from the open project and the app’s Help content, runs locally on this device, and shows changes as previews you confirm before anything is applied.',
-            })}
+            onClick={() => setShowAbout(true)}
             aria-label="About Violet"
+            aria-haspopup="dialog"
+            aria-expanded={showAbout}
             title="About Violet"
             className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[color:var(--ui-modal-muted)] text-[11px] font-semibold leading-none text-[color:var(--ui-modal-muted)] transition-colors hover:border-[color:var(--ui-modal-title)] hover:text-[color:var(--ui-modal-title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-modal-title)]"
           >
@@ -458,5 +467,22 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
         />
       </div>
     </Modal>
+    <Modal
+      open={showAbout}
+      onClose={() => setShowAbout(false)}
+      title="About Violet"
+      width="max-w-sm"
+      flat
+      dismissOnBackdrop={false}
+      footer={<ModalFooter><ModalFooterButton onClick={() => setShowAbout(false)}>OK</ModalFooterButton></ModalFooter>}
+    >
+      <div className="flex flex-col">
+        <p className="text-sm leading-relaxed text-[color:var(--ui-text-muted)]">
+          <strong className="font-semibold text-[color:var(--ui-text)]">Violet is built in, not AI.</strong>{' '}
+          She’s Lemon’s deterministic assistant — no language model and no network calls. She answers only from the open project and the app’s Help and wiki content, runs locally on this device, and prepares changes as previews you confirm before anything is applied.
+        </p>
+      </div>
+    </Modal>
+    </>
   );
 }

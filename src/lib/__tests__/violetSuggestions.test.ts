@@ -60,7 +60,7 @@ describe('Violet suggestions — page and state aware', () => {
     expect(library[0]).toContain('fringes');
   });
 
-  it('every mini-tab suggestion gets a real answer in the corpus project', () => {
+  it('every mini-tab suggestion gets a real answer in the corpus project and rotates', () => {
     const project = makeCorpusProject();
     const sections: [string, string, string | undefined][] = [
       ['schedule', '', undefined],
@@ -87,12 +87,20 @@ describe('Violet suggestions — page and state aware', () => {
       ['rules', '', undefined],
     ];
     for (const [tab, subTab, subMode] of sections) {
-      const suggestions = violetSuggestions(tab, project, NOW, subTab || undefined, subMode);
-      expect(suggestions.length, `${tab}/${subTab}/${subMode || ''}`).toBe(4);
-      for (const suggestion of suggestions) {
+      const requests = new Set<string>();
+      const windows = new Set<string>();
+      for (let rotation = 0; rotation < 8; rotation++) {
+        const suggestions = violetSuggestions(tab, project, NOW, subTab || undefined, subMode, rotation);
+        expect(suggestions.length, `${tab}/${subTab}/${subMode || ''} rotation ${rotation}`).toBe(4);
+        expect(new Set(suggestions.map(item => item.request)).size).toBe(4);
+        windows.add(suggestions.map(item => item.request).join('|'));
+        for (const suggestion of suggestions) requests.add(suggestion.request);
+      }
+      expect(windows.size, `${tab}/${subTab}/${subMode || ''} rotates`).toBeGreaterThan(1);
+      for (const request of requests) {
         const h = createCorpusHarness(project);
-        const reply = h.session.send(suggestion.request);
-        expect(reply.kind, `${tab}/${subTab}/${subMode || ''}: ${suggestion.request}`).toBe('answer');
+        const reply = h.session.send(request);
+        expect(reply.kind, `${tab}/${subTab}/${subMode || ''}: ${request}`).toBe('answer');
         expect(h.dispatchCount).toBe(0);
       }
     }

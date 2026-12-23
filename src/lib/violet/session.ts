@@ -296,6 +296,7 @@ export class VioletSession {
   private context: VioletContext | null = null;
   private serial = 0;
   private variantCounts = new Map<string, number>();
+  private suggestionRotation = 0;
   private actionSerial = 0;
   private messages: VioletMessage[] = [];
   private actions = new Map<string, StoredAction>();
@@ -336,6 +337,7 @@ export class VioletSession {
     this.context = null;
     this.messages = [];
     this.variantCounts.clear();
+    this.suggestionRotation = 0;
     this.actions.clear();
     this.pendingSelectionRequestId = null;
     this.lastWorkspaceAckKey = null;
@@ -652,7 +654,9 @@ export class VioletSession {
   /** Page-, mini-tab- and state-aware fallback suggestions (same builder as the modal). */
   private fallbackExamples(count = 4): string[] {
     const { project, scope } = this.currentScope();
-    return violetSuggestions(scope.activeTab, project, this.deps.now(), scope.activeSubTab, scope.activeSubMode).map(item => item.request).slice(0, count);
+    const rotation = this.suggestionRotation++;
+    return violetSuggestions(scope.activeTab, project, this.deps.now(), scope.activeSubTab, scope.activeSubMode, rotation)
+      .map(item => item.request).slice(0, count);
   }
 
   private knowledgeAnswerReply(answer: KnowledgeAnswer): VioletReply {
