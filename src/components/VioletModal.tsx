@@ -8,6 +8,7 @@ import VioletPortrait from './VioletPortrait';
 import { useProject } from '../store';
 import { hasInFlightEdits } from '../lib/inFlightEdits';
 import { overlayMorphOptIn } from '../lib/overlayMotion';
+import { playVioletCard, playVioletMessage } from '../lib/glideSound';
 import { subscribeVioletWorkspace } from '../lib/violet/workspace';
 import { useHeldItems } from '../lib/supabase/presenceContext';
 import type { AppPlace, AppTabId } from '../lib/appNav';
@@ -39,6 +40,7 @@ interface VioletThreadItem {
 interface VioletFlight {
   start: DOMRect;
   color: string;
+  scrollTop: number;
   started?: boolean;
   cancel?: () => void;
 }
@@ -107,6 +109,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
   const [flightActive, setFlightActive] = useState(false);
   const [announcement, setAnnouncement] = useState({ seq: 0, text: '' });
   const pendingRef = useRef<{ id: string; timer: number; reply: VioletReply } | null>(null);
+  const cardSoundRef = useRef<number | null>(null);
   const flightRef = useRef<VioletFlight | null>(null);
   const inputRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
@@ -145,6 +148,10 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
 
   const cancelPending = useCallback((announceHeld = false) => {
     cancelFlight();
+    if (cardSoundRef.current != null) {
+      window.clearTimeout(cardSoundRef.current);
+      cardSoundRef.current = null;
+    }
     const held = pendingRef.current;
     if (!held) return;
     window.clearTimeout(held.timer);
@@ -161,6 +168,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     if (!latest || latest.role !== 'violet') {
       syncThread();
       announce(reply);
+      playVioletMessage();
       return;
     }
     const timer = window.setTimeout(() => {
@@ -168,6 +176,14 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
       setPending(false);
       syncThread();
       announce(reply);
+      playVioletMessage();
+      if (reply.card) {
+        if (cardSoundRef.current != null) window.clearTimeout(cardSoundRef.current);
+        cardSoundRef.current = window.setTimeout(() => {
+          cardSoundRef.current = null;
+          playVioletCard();
+        }, violetMotionOn() ? 190 : 60);
+      }
     }, typingDelay(reply) + extraDelay);
     pendingRef.current = { id: latest.id, timer, reply };
     setPending(true);
@@ -176,6 +192,8 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
 
   useEffect(() => () => {
     if (pendingRef.current) window.clearTimeout(pendingRef.current.timer);
+    if (cardSoundRef.current != null) window.clearTimeout(cardSoundRef.current);
+    cardSoundRef.current = null;
     flightRef.current?.cancel?.();
     flightRef.current = null;
   }, []);
@@ -216,7 +234,12 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
       // settle in behind the words.
       const rect = last.getBoundingClientRect();
       const logRect = log.getBoundingClientRect();
-      const top = log.scrollTop + rect.top - logRect.top;
+      // Layout offsets, never getBoundingClientRect: the answer's own entry
+      // transform (scale/translate) would otherwise skew the target on tall
+      // cards and scroll the beginning of her reply out of view.
+      const top = last.offsetParent === log.offsetParent
+        ? last.offsetTop - log.offsetTop
+        : log.scrollTop + rect.top - logRect.top;
       log.scrollTo({ top: Math.max(0, top - 14), behavior: violetMotionOn() ? 'smooth' : 'auto' });
     }
   }, [thread, pending]);
@@ -242,7 +265,6 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
       return;
     }
     flight.started = true;
-    const end = bubble.getBoundingClientRect();
     const start = flight.start;
     const cs = window.getComputedStyle(threadEl);
     ghost.className = 'violet-flight';
@@ -256,7 +278,12 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     label.className = 'violet-flight-text';
     label.textContent = bubble.textContent || '';
     ghost.append(bloom, label);
+    // The hidden bubble's own entry animation (scale/translate) would shrink
+    // the measured target by ~17px on long text. Disable it first so the ghost
+    // lands on the real layout box 1:1.
     bubble.style.visibility = 'hidden';
+    bubble.style.animation = 'none';
+    const end = bubble.getBoundingClientRect();
     document.body.appendChild(ghost);
     const timing: KeyframeAnimationOptions = { duration: QUESTION_FLIGHT_MS, easing: FLIGHT_EASE, fill: 'both' };
     // The ghost shares the bubble's box metrics; only its outer rect travels.
@@ -277,6 +304,14 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
       { opacity: 1, offset: .55 },
       { opacity: 1, offset: 1 },
     ], timing);
+    // A composer at its max height scrolls internally: start the label at the
+    // same scroll offset the user saw, then ease it to 0 as the ghost expands.
+    const nudge = flight.scrollTop > 0
+      ? label.animate([
+          { transform: `translateY(-${flight.scrollTop}px)` },
+          { transform: 'translateY(0px)' },
+        ], timing)
+      : null;
     const land = () => {
       if (flightRef.current !== flight) return;
       flightRef.current = null;
@@ -289,6 +324,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
       window.clearTimeout(flightTimer);
       move.cancel();
       fade.cancel();
+      nudge?.cancel();
       ghost.remove();
       if (bubble.isConnected) bubble.style.visibility = '';
     };
@@ -302,7 +338,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     if (clear && inputEl && violetMotionOn()) {
       const start = inputEl.getBoundingClientRect();
       if (start.width > 0 && start.height > 0) {
-        flightRef.current = { start, color: window.getComputedStyle(inputEl).color };
+        flightRef.current = { start, color: window.getComputedStyle(inputEl).color, scrollTop: inputEl.scrollTop || 0 };
         setFlightActive(true);
         flightMs = QUESTION_FLIGHT_MS;
       }

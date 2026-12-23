@@ -62,6 +62,20 @@ export function toggleGlideSound(): boolean {
   return enabled;
 }
 
+/** One short mechanical tap when a Violet reply arrives. */
+export function playVioletMessage(): void {
+  if (!enabled) return;
+  tone(420, 0, 0.04, 'triangle', 0.08);
+  tone(210, 0, 0.03, 'square', 0.02);
+}
+
+/** A lighter, crisper single tick when a reply card lands. */
+export function playVioletCard(): void {
+  if (!enabled) return;
+  tone(960, 0, 0.025, 'triangle', 0.05);
+  tone(480, 0, 0.02, 'square', 0.014);
+}
+
 /** One soft warm note per flash wave, throttled so fast ripples form a gentle roll. */
 export function playFlashTick(pan = 0): void {
   if (!enabled) return;
