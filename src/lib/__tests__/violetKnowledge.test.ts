@@ -73,8 +73,27 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     expect(ask('what is a budget group').reply.text).toContain('Budget group');
     expect(ask('what is a budget account').reply.text).toContain('Budget account');
     expect(ask('what is a budget link').reply.text).toContain('Budget link');
+    expect(ask('what is a budget category').reply.text).toContain('Budget category');
+    expect(ask('what is the budget inspector').reply.text).toContain('Inspector');
+    expect(ask('how to print the budget').reply.text).toContain('Export PDF');
+    expect(ask('budget print').reply.text).toContain('Export PDF');
     expect(ask('what is an account').reply.text).toContain('sign-in identity');
     expect(ask('what is a group').reply.kind).toBe('answer');
+  });
+
+  it('answers screenshot phrasing fixes: AI identity, day for cast, add a prop', () => {
+    const ai = ask('are you AI?').reply;
+    expect(ai.kind).toBe('answer');
+    expect(ai.text).toContain('not an AI model');
+    const prop = ask('how to add a prop').reply;
+    expect(prop.kind).toBe('answer');
+    expect(prop.text).toContain('Sheet sub-tab');
+    const day = ask('what is day 1 for cast 1').reply;
+    expect(day.kind).toBe('answer');
+    expect(day.text).toContain('starts at');
+    const working = ask('is cast 1 working day 1').reply;
+    expect(working.kind).toBe('answer');
+    expect(working.text).toContain('Day 1');
   });
 
   it('answers first day and first scene for an element, and "how to make a report"', () => {

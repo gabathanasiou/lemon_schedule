@@ -6,7 +6,7 @@ export const BREAKDOWN_WIKI: WikiArticle[] = [
     id: 'breakdown-scene-sheet',
     area: 'breakdown',
     title: 'How do I fill in a scene on the Breakdown Sheet?',
-    aliases: ['scene sheet', 'breakdown sheet', 'edit scene', 'new scene', 'duplicate scene', 'sheet order'],
+    aliases: ['scene sheet', 'breakdown sheet', 'edit scene', 'new scene', 'duplicate scene', 'add a prop'],
     answer: 'Open the Sheet sub-tab and fill the current scene’s fields; each edit commits when you leave the field',
     steps: [
       'Pick a scene, then edit Scene No., Int/Ext, Day/Night, Set, Location, Pages, Script Day, Synopsis and elements',

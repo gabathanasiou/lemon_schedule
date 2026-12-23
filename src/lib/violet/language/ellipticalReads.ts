@@ -494,6 +494,12 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
 
   // ---- Cast record / attributes ----
   {
+    const dayForCast = new RegExp(`^(${DATE_REF})\\s+(?:for\\s+)?cast\\s+#?(\\d{1,4})$`, 'i').exec(core);
+    if (dayForCast) return { kind: 'castRecord', id: dayForCast[2], attr: 'call', dateRef: dayForCast[1] };
+    const castOnDay = new RegExp(`^cast\\s+#?(\\d{1,4})\\s+(?:(?:working\\s+)?(?:on|for)\\s+)?(${DATE_REF})$`, 'i').exec(core);
+    if (castOnDay) return { kind: 'castRecord', id: castOnDay[1], attr: 'call', dateRef: castOnDay[2] };
+    const isCastWorking = new RegExp(`^is\\s+cast\\s+#?(\\d{1,4})\\s+working\\s+(?:on\\s+)?(${DATE_REF})$`, 'i').exec(core);
+    if (isCastWorking) return { kind: 'castRecord', id: isCastWorking[1], attr: 'call', dateRef: isCastWorking[2] };
     const castOf = new RegExp(`^(?:the\\s+)?(scenes?|days?|rate|performer|call(?:\\s+(?:on\\s+|for\\s+)?(${DATE_REF}))?)\\s+of\\s+cast\\s+#?(\\d{1,4})$`, 'i').exec(core);
     if (castOf) {
       const attr: CastAttr = /^scene/.test(castOf[1]) ? 'scenes' : /^day/.test(castOf[1]) ? 'days' : /^rate/.test(castOf[1]) ? 'rate' : /^performer/.test(castOf[1]) ? 'performer' : 'call';

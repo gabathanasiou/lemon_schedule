@@ -33,6 +33,8 @@ export interface HelpIndexEntry {
   /** Curated alternatives / glossary terms matched at high weight. */
   aliases?: string[];
   terms?: string[];
+  /** Owned-page keyword(s) (budget, schedule, breakdown…) matched at high weight. */
+  pageTerms?: string[];
   /** Wiki article id for answer shaping. */
   wikiId?: string;
   shortcut?: string;
@@ -110,6 +112,45 @@ const DICTIONARY_MODALS: Record<GlossaryGroupKey, { modal: string; destination?:
   collab: { modal: 'App' },
 };
 
+/** Owned-page keywords: any entry on a page matches the page's keyword(s). */
+const PAGE_KEYWORDS: Record<string, string[]> = {
+  schedule: ['schedule'],
+  calendar: ['calendar'],
+  production: ['production'],
+  breakdown: ['breakdown'],
+  budget: ['budget', 'cost'],
+  design: ['design'],
+  rules: ['rules'],
+  reports: ['reports'],
+};
+const AREA_PAGE_TERMS: Record<string, string[]> = {
+  schedule: ['schedule'],
+  'calendar-production': ['calendar', 'production'],
+  breakdown: ['breakdown'],
+  budget: ['budget', 'cost'],
+  'design-reports': ['design', 'reports', 'rules'],
+  'collab-app': ['collab'],
+};
+const MODAL_PAGE_TERMS: Record<string, string[]> = {
+  Schedule: ['schedule'],
+  Calendar: ['calendar'],
+  Budget: ['budget', 'cost'],
+  Reports: ['reports'],
+};
+const DICTIONARY_PAGE_TERMS: Record<GlossaryGroupKey, string[]> = {
+  schedule: ['schedule', 'calendar'],
+  budget: ['budget', 'cost'],
+  reports: ['reports'],
+  production: ['production'],
+  breakdown: ['breakdown'],
+  design: ['design', 'rules'],
+  collab: ['collab'],
+};
+
+function uniqueTerms(...groups: (string[] | undefined)[]): string[] {
+  return [...new Set(groups.flat().filter(Boolean))];
+}
+
 /** Plain text inside a help row's key column (kbd / inline elements). */
 export function reactNodeText(node: React.ReactNode): string {
   if (node == null || typeof node === 'boolean') return '';
@@ -160,6 +201,7 @@ function collectElements(
       title: title || card,
       body,
       shortcut: title,
+      pageTerms: MODAL_PAGE_TERMS[meta.modal] || [],
       modal: meta.modal,
       tab: meta.tab,
       source: `${meta.modal} Help › ${meta.tab} › ${card}`,
@@ -196,6 +238,7 @@ export function buildHelpIndex(): HelpIndexEntry[] {
         kind: 'dictionary',
         title: term.term,
         body: term.def,
+        pageTerms: DICTIONARY_PAGE_TERMS[groupKey] || [],
         modal: meta.modal,
         tab: 'Dictionary',
         source: `${meta.modal} Help › Dictionary › ${group.title}`,
@@ -209,6 +252,7 @@ export function buildHelpIndex(): HelpIndexEntry[] {
       kind: 'formula',
       title: entry.key,
       body: [entry.detail, entry.example ? `Example: ${entry.example}` : ''].filter(Boolean).join(' — '),
+      pageTerms: ['budget', 'cost'],
       modal: 'Budget',
       tab: 'Formula Book',
       source: `Budget Help › Formula Book › ${entry.kind}`,
@@ -225,6 +269,7 @@ export function buildHelpIndex(): HelpIndexEntry[] {
       summary: article.answer,
       aliases: article.aliases,
       terms: article.terms,
+      pageTerms: uniqueTerms(AREA_PAGE_TERMS[article.area], article.destination ? PAGE_KEYWORDS[article.destination.tab] : undefined),
       wikiId: article.id,
       modal: 'Wiki',
       tab: wikiAreaTitle(article.area),
@@ -387,6 +432,7 @@ function scoreEntry(entry: HelpIndexEntry, q: PreparedQuery, modal?: string): Sc
   const aliasTexts = entry.aliases || [];
   const termTexts = entry.terms || [];
   const aliasTermTokens = [...aliasTexts, ...termTexts].flatMap(tokenize);
+  const pageTermTokens = (entry.pageTerms || []).flatMap(tokenize);
   const matchText = entry.kind === 'wiki' ? (entry.summary || entry.body) : entry.body;
   const matchNorm = normalizeTokensText(matchText);
   const matchTokens = tokenize(matchText);
@@ -408,6 +454,7 @@ function scoreEntry(entry: HelpIndexEntry, q: PreparedQuery, modal?: string): Sc
   for (const token of q.tokens) {
     if (hasToken(titleTokens, token)) { highMatched++; tokenScore += 10; }
     else if (hasToken(aliasTermTokens, token)) { highMatched++; tokenScore += 9; }
+    else if (hasToken(pageTermTokens, token)) { highMatched++; tokenScore += 7; }
     else if (hasToken(matchTokens, token)) { summaryMatched++; tokenScore += 4; }
   }
   const total = q.tokens.length;

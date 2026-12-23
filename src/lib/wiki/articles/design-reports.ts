@@ -190,7 +190,7 @@ export const DESIGN_REPORTS_WIKI: WikiArticle[] = [
     id: 'page-setup-breaks-print-pdf',
     area: 'design-reports',
     title: 'How do I print or save a PDF?',
-    aliases: ['print report', 'page setup', 'page break', 'export pdf', 'overflow'],
+    aliases: ['print report', 'page setup', 'page break', 'export pdf', 'overflow', 'budget print'],
     answer: 'Use File → Print or a Print button; custom, Daily Report and budget designs open Preview, Print… and Export PDF',
     steps: [
       'View → Page setup sets paper, orientation, margins and scale; Done saves',

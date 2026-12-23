@@ -356,7 +356,7 @@ describe('VioletSession — answers', () => {
     const help = h.session.send('How do I add a line below?');
     expect(help.text).toContain('directly below');
     expect(help.source).toContain('Budget Help');
-    expect(help.details?.join(' ')).toContain('Destination:');
+    expect(help.details?.join(' ') || '').not.toContain('Destination:');
     expect(h.dispatchCount).toBe(0);
   });
 

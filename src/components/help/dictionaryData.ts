@@ -68,6 +68,7 @@ export const GLOSSARY: Record<GlossaryGroupKey, GlossaryGroup> = {
     terms: [
       { term: 'Budget version', def: 'A saved cut of the budget lines; Lock stops edits and pins linked quantities' },
       { term: 'Chart', def: 'The budget tree: categories group accounts, accounts hold lines; shared by versions' },
+      { term: 'Budget category', def: 'A top-level group in the budget chart; it holds accounts, and accounts hold cost lines' },
       { term: 'Budget account', def: 'An account inside a budget category; it holds cost lines and totals under that category' },
       { term: 'Budget group', def: 'A tag that adds group fringes and collects lines in reports; include or exclude per version' },
       { term: 'Budget link', def: 'A budget line quantity that follows the schedule live; @ picks a source and a number pins it' },

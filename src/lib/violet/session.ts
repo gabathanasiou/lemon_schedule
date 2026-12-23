@@ -1311,7 +1311,7 @@ export class VioletSession {
       case 'social.thanks':
         return this.answer('You’re welcome. Ask whenever you need another check or draft.');
       case 'social.identity':
-        return this.answer('I’m Violet, Lemon’s deterministic schedule assistant. I read the open project, prepare drafts and guarded previews, and never change data without confirmation.');
+        return this.answer('I’m Violet, Lemon’s deterministic schedule assistant — not an AI model. I read the open project, prepare drafts and guarded previews, and never change data without confirmation.');
       case 'social.frustration':
         return this.clarify('I hear you — let’s reset. Tell me the day, scene, cast member or budget line you want to check, and I’ll show my source. Nothing was changed.', undefined, {
           examples: VIOLET_EXAMPLES.slice(0, 4),

@@ -3,7 +3,7 @@
  * One structured ranker decides ranking, confidence and ambiguity; this module
  * only shapes the reply and resolves "Do you mean…?" choices. Read-only.
  */
-import { placeLabel, type AppPlace } from '../appNav';
+import type { AppPlace } from '../appNav';
 import {
   ALL_HELP_KINDS,
   buildHelpIndex,
@@ -83,9 +83,7 @@ export function answerKnowledgeHit(hit: HelpIndexEntry): KnowledgeAnswer {
       };
     }
   }
-  const details: string[] = [];
-  if (hit.destination) details.push(`Destination: ${placeLabel(hit.destination as AppPlace)}`);
-  return { text: `${hit.title}: ${hit.body}`, details, sections: [], related, source: hit.source };
+  return { text: `${hit.title}: ${hit.body}`, details: [], sections: [], related, source: hit.source };
 }
 
 export function knowledgeHitById(id: string): HelpIndexEntry | null {
