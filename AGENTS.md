@@ -18,7 +18,7 @@
 4. **One source of truth per concern.** Duplicated logic (e.g. the stripboard/copy-paste/context-menu flows) MUST live in one shared module (`src/lib/`, `src/components/*/`) consumed by all views. The domain models below are the canonical answers; do not re-derive them from code.
 5. **Complexity reset.** When a second special case would extend the same abstraction, stop, re-read the requirement, and redesign narrower instead of patching.
 6. **Small focused commits**, imperative mood, one revertible unit each.
-7. **Verify before done.** Every change runs `npm run lint`. **Logic/data/store/behavior changes** run the full suite before done/commit — `npx playwright test`, or the `npm run test:smart` subset during work — never claim done on a failing suite. **Anything a human can confirm by looking** — styling, labels, ordering, "the panel opens" — gets **NO e2e test**: end with a numbered manual check instead (docs/TESTING.md §Manual verification). Keep the suite lean: update an existing test first; add one only when a silent break is plausible (data loss, wrong value, persistence).
+7. **Verify before done.** Always run `npm run lint`. Run full Playwright for logic/data/store/behavior changes; use `npm run test:smart` during work. **Simple isolated follow-up fix? Rerun only affected tests, never the whole suite** (docs/TESTING.md §Targeted reruns). Report gaps. Visual-only changes (styling, labels, ordering, panel opens): no new E2E; give a numbered manual check. Update existing tests first; add only for silent breaks (data loss, wrong values, persistence).
 8. **Bump the version when done — do it, don't suggest.** Boot shows `v{package.json version}` (`__APP_VERSION__` via `vite.config.ts`/`appVersion.ts`). Internal/docs = no bump; user-visible feature/fix = candidate: pre-1.0, prefer patch (minor for milestones), bundle at wrap — never per commit, skip if `package.json` already newer. Bump YOURSELF (`npm version`; dirty tree: edit `package.json`, leave the tag) and note it in the done summary.
 
 ## Explaining to the User (plain language)
@@ -174,7 +174,7 @@ Read `docs/REPORTS-DESIGNER.md` first (three-pillar model: block tree / collecti
 ## Roadmap Work
 - **One agent per item** — default: current branch, this tree. When several items are in flight the user may hand you a worktree ("another agent is working rn"): load the `parallel-work` skill (worktree setup, merge conflict recipes, ff-only into `main`, the flake-triage ladder). Just ask and the agent works until the item is done.
 - **Audit backlog** — "do the next audit item" = 274+ in the audit block.
-- The agent: reads `AGENTS.md` + domain docs FIRST, implements with small focused commits, asks blocking questions via question tool, then **self-reviews**: verifies its diff against documented invariants (canonical models — no re-derivation), checks for duplicated logic/monoliths, runs `npm run lint` + `npx playwright test`.
+- Read `AGENTS.md` + domain docs FIRST, implement with focused commits, ask blocking questions via question tool, then **self-review** against canonical models, check for duplication/monoliths and verify per rule 7.
 - Then it **updates the docs itself**: loads `write-agent-docs` + `manage-roadmap`, applies the needed `docs/*.md`/AGENTS.md updates, and **closes the roadmap item** — roadmap commits end their subject with `(RM-<id>)` (`manage-roadmap`).
 
 ## Requests & Triage (new asks → roadmap)

@@ -109,11 +109,23 @@ are the #1 documented drift cause here (`docs/KNOWN-TEST-FAILURES.md`).
 - When a component has no stable hook, add a `TEST_IDS` entry + `data-testid` rather than
   a structural selector.
 
+## Targeted reruns
+
+After a broader run, **rerun only the affected cases for a straightforward,
+isolated fix**. For example, if restoring the accessible name “View columns”
+addresses three failures, run those three cases by `file:line` or `-g`.
+Keep the earlier passing results. Run lint as usual.
+
+Expand coverage if the fix changes shared behavior, touches data or persistence,
+or the impact is uncertain. Follow rule 7 for the initial verification of that
+work. Report what passed, what failed and what never ran. A targeted pass
+doesn't turn an interrupted or incomplete run into a full-suite pass.
+
 ## Harness facts
 
 - **CI runs no tests** — local gates suffice. `.github/workflows/deploy.yml` only
   builds/deploys to Pages. Run `npm run lint` + `npm run test:unit` + the Playwright
-  suite (or `npm run test:smart`) locally before done/commit (AGENTS.md rule 7).
+  checks appropriate to the change (AGENTS.md rule 7 and §Targeted reruns).
 - `playwright.config.ts`: prod-preview webServer on :3001, `reducedMotion: 'reduce'`,
   `retries: 1` locally / `2` on CI, `trace: 'on-first-retry'`, `grepInvert: /@perf|@quarantine/`.
   Every run OWNS its server (`reuseExistingServer: false`): a busy port fails fast with
@@ -264,7 +276,7 @@ Mechanics for any new spec:
 1. `npm run lint` — tsc + `scripts/check-doc-budget.mjs` (doc budget, roadmap open-only,
    unique archive ids, **no orphan specs**).
 2. The touched spec(s) + the two canaries: `npx playwright test e2e/<spec>.spec.ts`.
-3. Full suite before done for logic/store changes (`npx playwright test` or `npm run test:smart`).
+3. Full suite for logic/store changes; follow §Targeted reruns for isolated follow-up fixes.
 
 ## On-device debugging (real iPhone / iPad)
 
