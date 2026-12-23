@@ -32,6 +32,25 @@ describe('Violet follow-up audit (RM-542)', () => {
     expect(d.session.send('day 2').text).toContain('Day 2');
   });
 
+  it('accepts terse “days with cast N” and “scenes with cast N” questions', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const working = h.session.send('days with cast 2');
+    expect(working.kind).toBe('answer');
+    expect(working.card?.kind).toBe('collection');
+    expect(working.text).toContain('works on');
+    const notWorking = h.session.send('days with cast 6');
+    expect(notWorking.kind).toBe('answer');
+    expect(notWorking.text).toContain('not scheduled on any shoot day');
+    const scenes = h.session.send('scenes with cast 1');
+    expect(scenes.kind).toBe('answer');
+    expect(scenes.card?.kind).toBe('collection');
+    expect(scenes.text).toContain('2 scenes with');
+    const filtered = createCorpusHarness(makeCorpusProject()).session.send('scenes with cast 1 and no location');
+    expect(filtered.kind).toBe('answer');
+    expect(filtered.card?.kind).toBe('collection');
+    expect(h.dispatchCount).toBe(0);
+  });
+
   it('answers crew working days with a single reply and no stray element error', () => {
     const h = createCorpusHarness(projectWithFirstAd());
     const reply = h.session.send('Which days is SAM PATEL working?');
