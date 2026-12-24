@@ -118,7 +118,7 @@ export const GLOSSARY: Record<GlossaryGroupKey, GlossaryGroup> = {
       { term: 'Starter globals', def: 'Optional producer assumptions (people per day, meals, allowance, overtime multiplier) added from Library \u2192 Globals after choosing entries and values' },
       { term: 'LINK_QTY', def: 'This line\u2019s live schedule qty in Qty/Rate/Mult formulas; needs a valid schedule source or #REF!' },
       { term: 'Line reference', def: 'A formula\u2019s live link to another line\u2019s Qty, Rate, Mult or Total; =@ defaults to the column property; survives rename' },
-      { term: 'Formula colours', def: 'Hover Σ or edit a formula: each @line.Property and its target cells share one colour; unresolved refs stay uncoloured' },
+      { term: 'Formula colours', def: 'Hover Σ, select or edit a formula cell: each @line.Property and its target cells share one colour; unresolved refs stay uncoloured' },
       { term: 'Σ tooltip', def: 'Hovering Σ shows the formula with readable line names, never stored line ids' },
       { term: 'Mult shorthand', def: 'In Mult: /2 = 0.5× (1/n) and *2 = 2×; a zero divisor is rejected' },
       { term: 'Incomplete', def: 'Summary/report warning when formula errors exclude lines from totals; CSV appends a Notice line' },

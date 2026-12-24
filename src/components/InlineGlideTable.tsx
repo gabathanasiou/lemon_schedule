@@ -236,6 +236,9 @@ export interface InlineGlideTableProps {
   /** Fires when the glyph-only hover target changes (visible row/col indexes),
    *  and with `null` when it clears, including on pointer leave. */
   onGlyphHover?: (cell: { row: number; col: number } | null) => void;
+  /** Fires when the grid's current (keyboard-selected/active) cell changes,
+   *  and with `null` when the selection clears. */
+  onCurrentCellChange?: (cell: { row: number; colKey: string } | null) => void;
   /** Fires with the hovered row index (null when leaving the rows) — lets the
    *  host drive a cross-surface highlight (Call Sheet scene strips). */
   onRowHover?: (rowIndex: number | null) => void;
@@ -427,6 +430,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   stickyRowPush,
   highlightRegions,
   onGlyphHover,
+  onCurrentCellChange,
   onRowHover,
   onBeginRangeBatch,
   onEndRangeBatch,
@@ -1211,6 +1215,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   iconTooltipRef.current = iconTooltip;
   const onGlyphHoverRef = useRef(onGlyphHover);
   onGlyphHoverRef.current = onGlyphHover;
+  const onCurrentCellChangeRef = useRef(onCurrentCellChange);
+  onCurrentCellChangeRef.current = onCurrentCellChange;
+  const emittedCurrentCellRef = useRef<string | null>(null);
   const glyphHoverRef = useRef<{ row: number; col: number } | null>(null);
   const emitGlyphHover = useCallback((cell: { row: number; col: number } | null) => {
     const prev = glyphHoverRef.current;
@@ -2219,6 +2226,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     setGridSelection(sel);
     cacheSelection(sel);
     emitViewChange();
+    const cell = sel.current?.cell;
+    const colKey = cell ? columnsRef.current[cell[0]]?.key : undefined;
+    const next = cell && colKey ? { row: cell[1], colKey } : null;
+    const signature = next ? `${next.row}\u0000${next.colKey}` : null;
+    if (emittedCurrentCellRef.current !== signature) {
+      emittedCurrentCellRef.current = signature;
+      onCurrentCellChangeRef.current?.(next);
+    }
   }, [cacheSelection, emitViewChange]);
   const clearSelectionFromOutside = useCallback(() => {
     const sel = gridSelectionRef.current;

@@ -473,6 +473,7 @@ export function BudgetGrid({
    *  inline formula draft. Both are ephemeral view state — selection is never
    *  touched and nothing is written to the project. */
   const [hoveredFormulaCell, setHoveredFormulaCell] = React.useState<{ rowKey: string; colKey: string } | null>(null);
+  const [selectedFormulaCell, setSelectedFormulaCell] = React.useState<{ rowKey: string; colKey: string } | null>(null);
   const [editingFormula, setEditingFormula] = React.useState<{ lineId: string; colKey: string; expression: string } | null>(null);
 
   /** The stored formula for a cell — the same derivation as `rowTooltip`. */
@@ -502,16 +503,35 @@ export function BudgetGrid({
     return row ? formulaForCell(row, hoveredFormulaCell.colKey) : null;
   }, [hoveredFormulaCell, rows, formulaForCell]);
 
+  /** RM437: the keyboard-selected/active cell's stored formula highlights its
+   *  referenced targets just like hovering the Σ glyph (no tooltip). */
+  const handleCurrentCellChange = React.useCallback((cell: { row: number; colKey: string } | null) => {
+    const clear = () => setSelectedFormulaCell(prev => (prev === null ? prev : null));
+    if (!cell) { clear(); return; }
+    const row = rows[cell.row];
+    if (!row || !formulaForCell(row, cell.colKey)) { clear(); return; }
+    setSelectedFormulaCell(prev => (
+      prev && prev.rowKey === row.key && prev.colKey === cell.colKey ? prev : { rowKey: row.key, colKey: cell.colKey }
+    ));
+  }, [rows, formulaForCell]);
+
+  const selectedFormula = React.useMemo(() => {
+    if (!selectedFormulaCell) return null;
+    const row = rows.find(candidate => candidate.key === selectedFormulaCell.rowKey);
+    return row ? formulaForCell(row, selectedFormulaCell.colKey) : null;
+  }, [selectedFormulaCell, rows, formulaForCell]);
+
   React.useEffect(() => {
     if (!readOnly) return;
     setEditingFormula(prev => (prev === null ? prev : null));
   }, [readOnly]);
 
   /** RM437: referenced target cells in matching per-reference colours. Live
-   *  inline editing wins over Σ hover; every target is mapped against the
-   *  visible rows/columns and skipped when hidden or not honestly shown. */
+   *  inline editing wins over Σ hover, which wins over the selected cell's
+   *  formula; every target is mapped against the visible rows/columns and
+   *  skipped when hidden or not honestly shown. */
   const highlightRegions = React.useMemo<NonNullable<DataEditorProps['highlightRegions']>>(() => {
-    const expression = editingFormula?.expression || hoveredFormula;
+    const expression = editingFormula?.expression || hoveredFormula || selectedFormula;
     if (!expression) return [];
     const highlights = formulaHighlights(expression, lineRefLabels);
     if (highlights.length === 0) return [];
@@ -540,7 +560,7 @@ export function BudgetGrid({
       });
     }
     return out;
-  }, [editingFormula, hoveredFormula, lineRefLabels, currentVisibleColumnKeys, rows, computedByLineId]);
+  }, [editingFormula, hoveredFormula, selectedFormula, lineRefLabels, currentVisibleColumnKeys, rows, computedByLineId]);
 
   /** Canonical schedule-source catalog (Production days / Cast / Crew /
    *  Locations / Elements) with live counts for the Qty `@` overlay. */
@@ -1168,6 +1188,7 @@ export function BudgetGrid({
         tooltipActivation="glyph"
         highlightRegions={highlightRegions}
         onGlyphHover={handleGlyphHover}
+        onCurrentCellChange={handleCurrentCellChange}
         onRegisterCellAnchor={onRegisterCellAnchor}
         stickyRowAncestors={stickyRowAncestors}
         stickyRowPush={stickyRowPush}

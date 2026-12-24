@@ -191,7 +191,7 @@ export function BudgetFormulasSections() {
         <HelpRow keys={<>Paste values</>} action="Leaves formula cells untouched; clear the formula first" />
         <HelpRow keys={<>Line copies</>} action="Duplicated lines keep their references; copied versions point at their copy" />
         <HelpRow keys={<>Σ tooltip</>} action="Hover Σ to see the formula with line names, e.g. =@Director of Photography.Total" />
-        <HelpRow keys={<>Formula colours</>} action="Hover Σ or edit: each reference and its cell share one colour; missing stay plain" />
+        <HelpRow keys={<>Formula colours</>} action="Hover Σ, select or edit: each reference and its cell share one colour; missing stay plain" />
         <HelpRow keys={<>Formula book</>} action="Searchable browser: Functions, Globals, Schedule, Units, References and Errors. ↑↓ selects, Enter inserts or copies, Esc closes." />
         <HelpRow keys={<>Book insert</>} action="Adds the chosen entry at the cursor without saving the cell" />
         <HelpRow keys={<>Long formulas</>} action="The editor widens and wraps; text scrolls after six lines" />
