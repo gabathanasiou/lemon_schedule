@@ -561,7 +561,14 @@ export function FormulaField({
       return true;
     }
     if (ctx.suggestionsOpen && (key === 'Enter' || key === 'Tab') && !event.shiftKey) {
-      if (formulaRef.current?.activateHighlighted()) return true;
+      if (formulaRef.current?.activateHighlighted()) {
+        // The kit stops processing our onKeyDown once we return true, so it
+        // never calls preventDefault/stopPropagation itself — without this the
+        // Enter bubbles to Glide's clip region and commits the cell edit.
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
+      }
     }
     if (inline && (key === 'Tab' || key === 'Enter')) {
       event.preventDefault();

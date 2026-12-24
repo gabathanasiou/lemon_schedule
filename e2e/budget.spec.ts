@@ -2816,11 +2816,14 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await rateInput.fill('@Director');
     const rateLineOption = panel.getByRole('option').filter({ hasText: 'Director of Photography' }).first();
     await expect(rateLineOption).toBeVisible();
-    await rateLineOption.click();
+    // Enter on the highlighted line accepts it and keeps the cell editor
+    // open on the trailing dot + property picker (never commits the cell).
+    await rateInput.press('Enter');
     await expect(rateInput).toHaveValue('@Director of Photography.');
+    await expect(inlineInput(page)).toHaveCount(1);
     const rateProperty = panel.getByRole('option', { name: /^Rate/ });
     await expect(rateProperty).toBeVisible();
-    await rateProperty.click();
+    await rateInput.press('Enter');
     await expect(rateInput).toHaveValue('@Director of Photography.Rate');
     await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}200.00`);
     await rateInput.press('Enter');
