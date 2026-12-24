@@ -1218,6 +1218,36 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const onCurrentCellChangeRef = useRef(onCurrentCellChange);
   onCurrentCellChangeRef.current = onCurrentCellChange;
   const emittedCurrentCellRef = useRef<string | null>(null);
+  const activeCellRef = useRef<{ row: number; colKey: string } | null>(null);
+  const gridFocusedRef = useRef(false);
+  const syncCurrentCell = useCallback(() => {
+    const next = gridFocusedRef.current ? activeCellRef.current : null;
+    const signature = next ? `${next.row}\u0000${next.colKey}` : null;
+    if (emittedCurrentCellRef.current === signature) return;
+    emittedCurrentCellRef.current = signature;
+    onCurrentCellChangeRef.current?.(next);
+  }, []);
+  // Only an active, focused grid (blue selection) advertises its current cell;
+  // a kept-but-unfocused selection clears the host's selected-cell highlight.
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    const onFocusIn = () => {
+      gridFocusedRef.current = true;
+      syncCurrentCell();
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      if (el.contains(e.relatedTarget as Node | null)) return;
+      gridFocusedRef.current = false;
+      syncCurrentCell();
+    };
+    el.addEventListener('focusin', onFocusIn);
+    el.addEventListener('focusout', onFocusOut);
+    return () => {
+      el.removeEventListener('focusin', onFocusIn);
+      el.removeEventListener('focusout', onFocusOut);
+    };
+  }, [syncCurrentCell]);
   const glyphHoverRef = useRef<{ row: number; col: number } | null>(null);
   const emitGlyphHover = useCallback((cell: { row: number; col: number } | null) => {
     const prev = glyphHoverRef.current;
@@ -2228,13 +2258,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     emitViewChange();
     const cell = sel.current?.cell;
     const colKey = cell ? columnsRef.current[cell[0]]?.key : undefined;
-    const next = cell && colKey ? { row: cell[1], colKey } : null;
-    const signature = next ? `${next.row}\u0000${next.colKey}` : null;
-    if (emittedCurrentCellRef.current !== signature) {
-      emittedCurrentCellRef.current = signature;
-      onCurrentCellChangeRef.current?.(next);
-    }
-  }, [cacheSelection, emitViewChange]);
+    activeCellRef.current = cell && colKey ? { row: cell[1], colKey } : null;
+    syncCurrentCell();
+  }, [cacheSelection, emitViewChange, syncCurrentCell]);
   const clearSelectionFromOutside = useCallback(() => {
     const sel = gridSelectionRef.current;
     if (!sel.current && sel.rows.length === 0 && sel.columns.length === 0) return;
